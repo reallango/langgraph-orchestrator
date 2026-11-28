@@ -52,6 +52,8 @@ RUN pwsh -NoLogo -NonInteractive -Command \
 COPY coder/requirements-engine.txt /tmp/requirements-engine.txt
 RUN pip install --no-cache-dir -r /tmp/requirements-engine.txt
 COPY orch /opt/orch/orch
+# The engine runs as a worker uid: it must be able to read its own code whatever umask the build checkout had.
+RUN chmod -R a+rX,go-w /opt/orch
 RUN git config --system --add safe.directory '*'
 
 # Unprivileged worker users: one uid per concurrent task (WORKER_UID .. WORKER_UID+15).
