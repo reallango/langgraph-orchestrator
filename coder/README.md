@@ -100,16 +100,19 @@ review the pull request.
 1. The scheduler gives the oldest queued task to a whole machine that is enabled, healthy (its Ollama answered the
    last health poll), and has a model and variant. Two healthy machines run two tasks at once. A machine whose
    Ollama is stopped is never used.
-2. The service (root) clones the base branch into `DATA_DIR/work/<task-id>/repo`, passing the PAT only through git's
-   environment (`GIT_CONFIG_COUNT` / `GIT_CONFIG_KEY_n` / `GIT_CONFIG_VALUE_n`, plus `GIT_TERMINAL_PROMPT=0`).
-   It writes the brief to a file and chowns the task directory to a worker uid.
+2. The service (root) clones the base branch into a root-only mirror `DATA_DIR/work/<task-id>.mirror`, passing the
+   PAT only through git's environment (`GIT_CONFIG_COUNT` / `GIT_CONFIG_KEY_n` / `GIT_CONFIG_VALUE_n`, plus
+   `GIT_TERMINAL_PROMPT=0`). It copies that into `DATA_DIR/work/<task-id>/repo` (no token anywhere in it), writes
+   the brief to a file and chowns the task directory to a worker uid.
 3. It spawns `python -m orch single ...` as that unprivileged uid/gid with a clean environment (`PATH`, `HOME`,
    `PYTHONPATH`, `ORCH_RUNS_DIR`, `ORCH_ALLOWED_ROOT`, timeouts, git author/committer). `MASTER_KEY`, repository
    tokens and the rest of `process.env` are not inherited. Each concurrent task gets a distinct uid from
    `WORKER_UID` to `WORKER_UID+15`, so cancel/timeout can kill every process of that uid (the engine starts
    subprocesses in new sessions).
 4. `events.jsonl` is tailed into the task's steps. Node adds its own steps (queued, machine assigned, clone, push, PR).
-5. On exit the service reads `run.json`. If the branch has commits beyond `base_sha`:
+5. On exit the service kills whatever the worker uid left running and reads `run.json`. The worker uid exports
+   `orch/<task-id>` as a `git bundle`; the service fetches that bundle into the mirror. If it has commits beyond the
+   base branch:
    - `passed` → push, then open a PR into the base branch (unless `open_pr` is off). The PR body has the brief,
      `summary.md`, the model/machine, and a note that the requester must verify it.
    - `failed` → push the branch, no PR.
@@ -124,6 +127,9 @@ review the pull request.
 - **Hashed AI tokens**: only SHA-256 hashes are stored; the plaintext is shown once.
 - **uid isolation**: the engine runs as an unprivileged uid that cannot read `/data/coder.db`, `MASTER_KEY` or the
   tokens. The service keeps those in its own process.
+- **Root never runs git in the worker's repo**: the code under test controls that repo's config and hooks
+  (`pre-push`, `core.fsmonitor`, ...), so the result comes back as a bundle and every push runs in the root-only
+  mirror. A test plants such a hook and checks it never runs as root.
 - **No tokens in URLs, argv or files**: git gets them through its environment only. Clone/push URLs are injectable
   for tests but contain no credentials.
 - **Web**: scrypt admin password, server-side sessions, `HttpOnly`/`SameSite=Strict` cookie, CSRF header on every

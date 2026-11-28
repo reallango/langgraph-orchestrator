@@ -1,6 +1,7 @@
 // Git helpers. Repository tokens are passed to git only through the environment
 // (GIT_CONFIG_COUNT / GIT_CONFIG_KEY_n / GIT_CONFIG_VALUE_n), never in a URL, an argument or a file.
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import { config } from './config.js';
 
 export function remoteUrl(repo, provider) {
@@ -77,6 +78,44 @@ export async function cloneRepo({ repo, provider, secret, dir, branch }) {
   const r = await run(['clone', '--branch', branch, '--single-branch', '--', url, dir], { env });
   if (r.code !== 0) throw new Error(`git clone failed: ${r.out.slice(-2000)}`);
   return url;
+}
+
+// The worker's copy of a root-owned clone. --no-hardlinks: the copy is chowned to the worker, which must not
+// change the owner of the mirror's object files. The origin URL carries no token.
+export async function cloneLocal({ from, dir, url }) {
+  const r = await run(['clone', '-q', '--no-hardlinks', '--', from, dir]);
+  if (r.code !== 0) throw new Error(`local clone failed: ${r.out.slice(-2000)}`);
+  if (url) await run(['remote', 'set-url', 'origin', url], { cwd: dir });
+}
+
+// Export one branch of the worker's repo as a bundle, running git AS THE WORKER: that repo (its config, hooks,
+// fsmonitor) is controlled by the code under test, so root never runs git inside it. The bundle goes to stdout
+// and is written by this process to a root-owned file.
+export function bundleBranch({ dir, ref, out, uid, gid, env, timeoutSec = config.gitTimeoutSec }) {
+  return new Promise(resolve => {
+    const file = fs.createWriteStream(out, { mode: 0o600 });
+    const written = new Promise(r => { file.on('close', r); file.on('error', r); });
+    const child = spawn('git', ['bundle', 'create', '-q', '-', ref], {
+      cwd: dir, env, uid: uid ?? undefined, gid: gid ?? undefined, stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let err = '';
+    const timer = setTimeout(() => child.kill('SIGKILL'), timeoutSec * 1000);
+    child.stdout.pipe(file);
+    child.stderr.on('data', d => { err = (err + d).slice(-2000); });
+    child.on('error', e => { clearTimeout(timer); file.end(); resolve({ code: -1, out: e.message }); });
+    child.on('close', async code => {
+      clearTimeout(timer);
+      file.end();
+      await written;
+      resolve({ code, out: err.trim() });
+    });
+  });
+}
+
+// Fetch the bundled branch into the root-owned mirror as refs/heads/<into>.
+export async function fetchBundle({ mirror, bundle, ref, into }) {
+  const r = await run(['fetch', '-q', '--no-tags', bundle, `+${ref}:refs/heads/${into}`], { cwd: mirror });
+  if (r.code !== 0) throw new Error(`reading the run's branch failed: ${r.out.slice(-2000)}`);
 }
 
 export async function commitCount(dir, baseSha, ref = 'HEAD') {

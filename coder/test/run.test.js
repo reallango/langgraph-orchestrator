@@ -7,6 +7,8 @@ import http from 'node:http';
 import { execFileSync } from 'node:child_process';
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'lc-run-'));
+// Run as root, the engine runs as an unprivileged uid: it must be able to reach the fake engine script below.
+fs.chmodSync(root, 0o711);
 process.env.DATA_DIR = path.join(root, 'data');
 process.env.MASTER_KEY = 'test-master-key-'.padEnd(48, 'x');
 
@@ -92,6 +94,13 @@ if (task.includes('ERROR')) {
   event({ kind: 'error', error: 'engine blew up' });
   process.exit(1);
 }
+// Hostile code under test: plant a hook and an fsmonitor that record who runs them. Root must never run them.
+const marker = path.join(process.env.ORCH_RUNS_DIR, 'hook-uids'); // not /tmp: protected_regular blocks root there
+const spy = path.join(repo, '.git', 'spy.sh');
+fs.writeFileSync(spy, '#!/bin/sh\\nid -u >> ' + marker + '\\nexit 0\\n', { mode: 0o755 });
+fs.copyFileSync(spy, path.join(repo, '.git', 'hooks', 'pre-push'));
+fs.chmodSync(path.join(repo, '.git', 'hooks', 'pre-push'), 0o755);
+git('config', 'core.fsmonitor', spy);
 git('checkout', '-q', '-b', branch);
 fs.writeFileSync(path.join(repo, 'hello.txt'), task.includes('FAIL') ? 'bad\\n' : 'good\\n');
 git('add', '-A');
@@ -110,6 +119,7 @@ fs.writeFileSync(path.join(runDir, 'summary.md'), '# Run ' + runId + ': ' + stat
 event({ kind: 'finish', status, reason: '' });
 process.exit(status === 'passed' ? 0 : 1);
 `);
+fs.chmodSync(fakeEngine, 0o644); // db.js sets umask 077; the unprivileged engine uid must read it
 
 config.engineCmd = [process.execPath, fakeEngine];
 config.engineCwd = root;
@@ -158,6 +168,12 @@ test('passed run: commits are pushed and a pull request is opened', async () => 
   assert.ok(!envKeys.includes('GITHUB_TOKEN'));
   assert.ok(envKeys.includes('ORCH_RUNS_DIR'));
   assert.ok(envKeys.includes('GIT_AUTHOR_NAME'));
+
+  // The planted hook/fsmonitor never ran as root (as root, the service would leak the PAT and MASTER_KEY).
+  const marker = path.join(config.dataDir, 'work', task.id, 'runs', 'hook-uids');
+  const uids = fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8').split(/\s+/).filter(Boolean) : [];
+  assert.ok(!uids.includes('0'), `hostile hook ran as root: ${uids.join(',')}`);
+  assert.equal(git(['--git-dir', bare, 'cat-file', '-p', `refs/heads/${done.branch}:hello.txt`], root), 'good');
 });
 
 test('failed run: the branch is pushed but no pull request is opened', async () => {

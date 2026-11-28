@@ -231,12 +231,17 @@ function finishWith(task, state, status, reason, extra = {}) {
   return row;
 }
 
-async function finalize(task, machine, secret, state, settings, run, dir, repoDir) {
+const RESULT_BRANCH = 'lc-result';
+
+async function finalize(task, machine, secret, state, settings, run, dir, haveResult) {
   if (state.stop) return finishWith(task, state, state.stop.status, state.stop.reason);
   const status = ['passed', 'failed', 'error'].includes(run.status) ? run.status : 'error';
   let reason = String(run.reason || '');
-  const source = run.branch || 'HEAD'; // the engine works in a worktree; the clone's HEAD stays on the base branch
-  const commits = await git.commitCount(repoDir, run.base_sha, source);
+  // Everything below runs in the root-owned mirror. The base is the mirror's own HEAD (the base branch as
+  // cloned), not a value from run.json, which the worker wrote.
+  const repoDir = state.mirrorDir;
+  const source = RESULT_BRANCH;
+  const commits = haveResult ? await git.commitCount(repoDir, await git.headSha(repoDir), source) : 0;
   if (state.stop) return finishWith(task, state, state.stop.status, state.stop.reason);
   let pushed = null;
 
@@ -296,10 +301,17 @@ async function execute(task, machine, settings, state) {
   // Workers may traverse /data/work to reach their own 700 directory, but not list it or read the database.
   await fsp.chmod(path.join(config.dataDir, 'work'), 0o711).catch(() => {});
 
+  // Root-owned clone next to the task dir (never chowned, 700). Pushes happen from here only.
+  const mirrorDir = path.join(config.dataDir, 'work', `${task.id}.mirror`);
+  state.mirrorDir = mirrorDir;
+  await fsp.rm(mirrorDir, { recursive: true, force: true });
   addStep(task.id, 'clone', `cloning ${task.repo} @ ${task.base_branch}`);
   state.url = await git.cloneRepo({
-    repo: task.repo, provider: task.provider, secret, dir: repoDir, branch: task.base_branch,
+    repo: task.repo, provider: task.provider, secret, dir: mirrorDir, branch: task.base_branch,
   });
+  await fsp.chmod(mirrorDir, 0o700).catch(() => {});
+  await fsp.rm(repoDir, { recursive: true, force: true });
+  await git.cloneLocal({ from: mirrorDir, dir: repoDir, url: state.url });
   if (state.stop) return finishWith(task, state, state.stop.status, state.stop.reason);
   addStep(task.id, 'clone', 'clone finished');
 
@@ -357,6 +369,8 @@ async function execute(task, machine, settings, state) {
   });
   await finalTail(task.id, eventsFile, state);
   try { log.end(); } catch { /* ignore */ }
+  // Anything the code under test left running (servers started by setup or checks) goes now.
+  if (state.uid != null) for (const pid of pidsForUid(state.uid)) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } }
 
   if (state.stop) return finishWith(task, state, state.stop.status, state.stop.reason);
   const run = readRunJson(dir, task.id);
@@ -364,7 +378,23 @@ async function execute(task, machine, settings, state) {
     return finishWith(task, state, 'error',
       `engine exited ${code} without run.json${stderrTail ? `: ${clip(stderrTail, 800)}` : ''}`);
   }
-  return finalize(task, machine, secret, state, settings, run, dir, repoDir);
+  // Bring the engine's branch into the mirror without root running git in the worker's repo.
+  const ref = `refs/heads/orch/${task.id}`;
+  const bundle = path.join(config.dataDir, 'work', `${task.id}.bundle`);
+  const b = await git.bundleBranch({
+    dir: repoDir, ref, out: bundle, uid: state.uid, gid: state.gid, env: buildEngineEnv(dir, settings),
+  });
+  let haveResult = false;
+  if (b.code === 0) {
+    try {
+      await git.fetchBundle({ mirror: state.mirrorDir, bundle, ref, into: RESULT_BRANCH });
+      haveResult = true;
+    } catch (e) {
+      addStep(task.id, 'error', e.message);
+    }
+  }
+  await fsp.rm(bundle, { force: true }).catch(() => {});
+  return finalize(task, machine, secret, state, settings, run, dir, haveResult);
 }
 
 export async function runTask(task, machine) {
@@ -474,7 +504,9 @@ export async function pruneWorkdirs() {
     .sort((a, b) => Date.parse(b.finished_at) - Date.parse(a.finished_at));
   const workDir = path.join(config.dataDir, 'work');
   for (const task of done.slice(Math.max(0, keep))) {
-    await fsp.rm(path.join(workDir, task.id), { recursive: true, force: true }).catch(() => {});
+    for (const name of [task.id, `${task.id}.mirror`, `${task.id}.bundle`]) {
+      await fsp.rm(path.join(workDir, name), { recursive: true, force: true }).catch(() => {});
+    }
   }
 }
 
