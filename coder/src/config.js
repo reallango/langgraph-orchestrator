@@ -30,8 +30,16 @@ export const config = {
   engineCwd: process.env.ENGINE_CWD || '/opt/orch',
   workerUid: process.env.WORKER_UID === undefined ? 1001 : Number(process.env.WORKER_UID),
   workerGid: process.env.WORKER_GID === undefined ? 1001 : Number(process.env.WORKER_GID),
+  workerSlots: num('WORKER_SLOTS', 16), // distinct uids: WORKER_UID .. WORKER_UID + workerSlots - 1
   healthSec: num('HEALTH_POLL_SEC', 15),
+  scheduleSec: num('SCHEDULE_SEC', 2),
   recentHours: num('RECENT_HOURS', 24),
+  // Hosts and API endpoints. Overridable so tests can point at local bare repositories and fake APIs.
+  gitBaseUrl: (process.env.GIT_BASE_URL || '').replace(/\/+$/, ''),
+  githubApiBase: (process.env.GITHUB_API_BASE || 'https://api.github.com').replace(/\/+$/, ''),
+  azureBase: (process.env.AZURE_BASE || 'https://dev.azure.com').replace(/\/+$/, ''),
+  gitTimeoutSec: num('GIT_TIMEOUT_SEC', 300),
+  ollamaTimeoutMs: num('OLLAMA_TIMEOUT_MS', 3000),
 };
 
 export function checkConfig() {
