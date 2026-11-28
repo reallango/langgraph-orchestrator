@@ -21,7 +21,7 @@ import {
 } from './tasks.js';
 import { abortTask, ensureMachineVariant, startRunner } from './runner.js';
 import * as ollama from './ollama.js';
-import { testCredential } from './providers.js';
+import { testCredential, scanToken } from './providers.js';
 
 if (config.masterKey) setMasterKey(config.masterKey);
 
@@ -447,6 +447,29 @@ async function adminApi(req, res, url, method) {
     try { secret = decrypt(credential.secret); } catch { return fail(res, 500, 'Could not decrypt the stored token (wrong MASTER_KEY?)'); }
     const result = await testCredential({ ...credential, secret });
     return send(res, 200, result);
+  }
+  if (method === 'POST' && p === '/api/credentials/scan') {
+    const body = await parseJsonBody(req);
+    let kind;
+    let secret;
+    
+    if (body.credential_id) {
+      const credential = q.credential.get(body.credential_id);
+      if (!credential) return fail(res, 404, 'Unknown credential');
+      try { secret = decrypt(credential.secret); } catch { return fail(res, 500, 'Could not decrypt the stored token (wrong MASTER_KEY?)'); }
+      kind = credential.kind;
+    } else {
+      kind = String(body.kind || '').trim();
+      secret = String(body.secret || '').trim();
+      if (!secret) throw new UserError('the token is required');
+    }
+    
+    try {
+      const result = await scanToken(kind, secret, { org: String(body.org || '').trim() });
+      return send(res, 200, result);
+    } catch (e) {
+      return fail(res, 400, String(e.message || e).slice(0, 300));
+    }
   }
   m = p.match(/^\/api\/credentials\/([\w-]+)$/);
   if (m) {
