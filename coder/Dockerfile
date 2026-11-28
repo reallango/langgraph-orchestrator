@@ -30,8 +30,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libstdc++6 \
     && rm -rf /var/lib/apt/lists/*
 
-# Node 24 (only the binary; the service has no npm dependencies).
+# Node 24 with npm, npx and corepack, so tasks can install and test JavaScript projects
+# (the service itself has no npm dependencies). Only these paths: /usr/local also holds Python.
 COPY --from=node:24 /usr/local/bin/node /usr/local/bin/node
+COPY --from=node:24 /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
+    && if [ -e /usr/local/lib/node_modules/corepack/dist/corepack.js ]; then \
+         ln -s ../lib/node_modules/corepack/dist/corepack.js /usr/local/bin/corepack; fi \
+    && node --version && npm --version && npx --version
 
 # PowerShell 7, pinned.
 RUN mkdir -p /opt/microsoft/powershell/7 \
