@@ -413,7 +413,7 @@ async function pageCredentials() {
         el('input', { name: 'secret', type: 'password', autocomplete: 'off', placeholder: editing ? 'leave blank to keep' : 'PAT' }))),
     el('label', { class: 'field' }, 'Scopes (one per line)',
       el('textarea', { name: 'scopes', rows: '3', text: editing ? editing.scopes.join('\n') : '' })),
-    el('p', { class: 'hint', text: 'owner/* or owner/name (GitHub); org/*, org/project/* or org/project/repo (Azure DevOps).' }),
+    el('p', { class: 'hint', text: 'Example: my-github-user/* or my-github-user/my-repo (GitHub); my-org/*, my-org/my-project/* or my-org/my-project/my-repo (Azure DevOps). Use your real owner or organization name.' }),
     el('div', { class: 'row-end' },
       editing ? el('button', { type: 'button', class: 'ghost', text: 'Cancel', onclick: () => { state.editingCredential = null; render(); } }) : null,
       el('button', { class: 'primary', text: editing ? 'Save' : 'Add' })));
@@ -465,7 +465,7 @@ async function pageProfiles() {
   const form = el('form', { class: 'card' },
     el('h2', { text: editing ? `Edit ${editing.pattern}` : 'Add a repository profile' }),
     el('div', { class: 'row' },
-      el('label', { class: 'grow' }, 'Repository pattern', el('input', { name: 'pattern', placeholder: 'owner/*', value: editing?.pattern || '' })),
+      el('label', { class: 'grow' }, 'Repository pattern', el('input', { name: 'pattern', placeholder: 'my-github-user/*', value: editing?.pattern || '' })),
       el('label', { class: 'grow' }, 'Default base branch', el('input', { name: 'base_branch', placeholder: 'main', value: editing?.base_branch || 'main' }))),
     el('label', { class: 'field' }, 'Setup commands (one per line)', el('textarea', { name: 'setup', rows: '2', text: editing ? editing.setup.join('\n') : '' })),
     el('label', { class: 'field' }, 'Check commands (one per line)', el('textarea', { name: 'checks', rows: '3', text: editing ? editing.checks.join('\n') : '' })),
