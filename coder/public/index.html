@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>local-coder</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><img src="/icon.svg" alt="" width="22" height="22"> <span class="brand-text">local-coder</span></div>
+    <nav class="nav" id="nav">
+      <a href="#/tasks" data-route="tasks">Tasks</a>
+      <a href="#/machines" data-route="machines">Machines</a>
+      <a href="#/tokens" data-route="tokens">Tokens</a>
+      <a href="#/credentials" data-route="credentials">Credentials</a>
+      <a href="#/profiles" data-route="profiles">Profiles</a>
+      <a href="#/settings" data-route="settings">Settings</a>
+    </nav>
+    <div id="poll-state" class="muted small"></div>
+    <div class="top-actions">
+      <button id="start-btn">New task</button>
+      <button id="logout-btn" class="ghost">Sign out</button>
+    </div>
+  </header>
+  <div id="toasts" aria-live="polite"></div>
+  <main id="view"></main>
+
+  <dialog id="start-dialog">
+    <form id="start-form" method="dialog">
+      <h2>Queue a coding task</h2>
+      <p class="muted small">It runs on the first idle healthy machine. One local coder model; you verify the PR.</p>
+      <label>Repository
+        <input name="repo" list="repo-list" placeholder="owner/name or org/project/repo" required>
+        <datalist id="repo-list"></datalist>
+      </label>
+      <div class="row">
+        <label class="grow">Base branch <input name="branch" placeholder="main"></label>
+        <label class="grow">Runs as
+          <select name="token_id" id="task-token"><option value="">admin</option></select>
+        </label>
+        <label class="grow">Credential
+          <select name="credential_id" id="task-credential"><option value="">auto (from token or any)</option></select>
+        </label>
+      </div>
+      <label>Title <input name="title" maxlength="200"></label>
+      <label>Brief <textarea name="brief" rows="10" required></textarea></label>
+      <label>Check commands (one per line) <textarea name="checks" rows="3" placeholder="pytest -q"></textarea></label>
+      <label>Setup commands (one per line) <textarea name="setup" rows="2"></textarea></label>
+      <label>Files to read first (one per line) <input name="files" placeholder="src/app.js"></label>
+      <p id="start-error" class="error"></p>
+      <div class="row-end">
+        <button type="button" id="repos-btn" class="ghost">Load repos</button>
+        <span class="grow"></span>
+        <button type="button" id="start-cancel" class="ghost">Cancel</button>
+        <button type="submit" class="primary">Queue</button>
+      </div>
+    </form>
+  </dialog>
+  <script src="/app.js"></script>
+</body>
+</html>

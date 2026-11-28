@@ -1,0 +1,41 @@
+services:
+  local-coder:
+    build:
+      context: ..
+      dockerfile: coder/Dockerfile
+    image: local-coder:local
+    container_name: local-coder
+    restart: unless-stopped
+    environment:
+      # Optional: without it a key is generated on first start into the "keys" volume.
+      MASTER_KEY: ${MASTER_KEY:-}
+      ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:-}
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      DATA_DIR: /data
+      PORT: 3078
+      HEALTH_POLL_SEC: ${HEALTH_POLL_SEC:-15}
+      ENGINE_CWD: /opt/orch
+      WORKER_UID: ${WORKER_UID:-1001}
+      WORKER_GID: ${WORKER_GID:-1001}
+    ports:
+      - "${HOST_PORT:-3078}:3078"
+    volumes:
+      - data:/data
+      - keys:/keys   # the generated master key, apart from the database
+    cap_drop:
+      - ALL
+    cap_add:
+      # clone as root, chown the task directory, then run the engine as a worker uid and kill its processes
+      - CHOWN
+      - SETUID
+      - SETGID
+      - DAC_OVERRIDE
+      - FOWNER
+      - KILL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  data: {}
+  keys: {}

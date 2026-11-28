@@ -1,0 +1,4 @@
+# Python packages for the coding engine (orch) inside the local-coder image. Pinned.
+aider-chat==0.86.2
+httpx==0.28.1
+pytest==9.1.1
