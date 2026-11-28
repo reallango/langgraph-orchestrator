@@ -402,6 +402,63 @@ async function pageTokens() {
 async function pageCredentials() {
   const { items } = await api('/api/credentials');
   const editing = items.find(c => c.id === state.editingCredential) || null;
+  
+  const found = el('div', { class: 'field' });
+  
+  const scan = async () => {
+    const secret = form.elements.secret.value.trim();
+    const kind = form.elements.kind.value;
+    const org = form.elements.org.value.trim();
+    
+    let body;
+    if (secret) {
+      body = { kind, secret, org };
+    } else if (editing) {
+      body = { credential_id: editing.id, org };
+    } else {
+      toast({ id: 'credentials', status: 'error', text: 'Enter the token first' });
+      return;
+    }
+    
+    found.replaceChildren(el('span', { class: 'hint', text: 'scanning…' }));
+    
+    try {
+      const r = await api('/api/credentials/scan', json('POST', body));
+      
+      if (!r.suggestions || !r.suggestions.length) {
+        found.replaceChildren(el('span', { class: 'hint', text: `Nothing found for ${r.account}.` }));
+        return;
+      }
+      
+      const currentScopes = form.elements.scopes.value.split('\n').map(x => x.trim()).filter(Boolean);
+      
+      found.replaceChildren(
+        el('div', { class: 'hint', text: `The token reaches these for ${r.account}. Tick the scopes to use:` }),
+        ...r.suggestions.map(s => {
+          const box = el('input', { type: 'checkbox' });
+          if (currentScopes.includes(s.pattern)) {
+            box.checked = true;
+          }
+          
+          box.addEventListener('change', () => {
+            const lines = form.elements.scopes.value.split('\n').map(x => x.trim()).filter(Boolean);
+            if (box.checked && !lines.includes(s.pattern)) {
+              lines.push(s.pattern);
+            } else if (!box.checked) {
+              const i = lines.indexOf(s.pattern);
+              if (i !== -1) lines.splice(i, 1);
+            }
+            form.elements.scopes.value = lines.join('\n');
+          });
+          
+          return el('label', { class: 'check' }, box, ' ', s.label, s.label === s.pattern ? '' : ` (${s.pattern})`);
+        })
+      );
+    } catch (err) {
+      found.replaceChildren(el('span', { class: 'hint error', text: err.message }));
+    }
+  };
+  
   const form = el('form', { class: 'card' },
     el('h2', { text: editing ? `Edit ${editing.name}` : 'Add a repository credential' }),
     el('div', { class: 'row' },
@@ -414,6 +471,10 @@ async function pageCredentials() {
     el('label', { class: 'field' }, 'Scopes (one per line)',
       el('textarea', { name: 'scopes', rows: '3', text: editing ? editing.scopes.join('\n') : '' })),
     el('p', { class: 'hint', text: 'owner/* or owner/name (GitHub); org/*, org/project/* or org/project/repo (Azure DevOps).' }),
+    el('div', { class: 'row' },
+      el('label', { class: 'grow' }, 'Azure DevOps organization (for scanning)', el('input', { name: 'org', placeholder: 'only for Azure DevOps', value: '' })),
+      el('button', { type: 'button', text: 'Scan token', onclick: scan })),
+    found,
     el('div', { class: 'row-end' },
       editing ? el('button', { type: 'button', class: 'ghost', text: 'Cancel', onclick: () => { state.editingCredential = null; render(); } }) : null,
       el('button', { class: 'primary', text: editing ? 'Save' : 'Add' })));
