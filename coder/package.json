@@ -1,0 +1,14 @@
+{
+  "name": "local-coder",
+  "version": "0.1.0",
+  "description": "Queue coding tasks for local models (one coder per machine), with repo tokens, an MCP endpoint and a web UI.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=22.13" },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/",
+    "hash-password": "node scripts/hash-password.js"
+  }
+}

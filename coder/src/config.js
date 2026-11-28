@@ -1,0 +1,56 @@
+// Configuration from the environment. Secrets can come from a variable or from a file (<NAME>_FILE), for example a
+// Docker secret. Secret values are never logged. Everything else (machines, models, tokens, repo credentials, task
+// defaults) is managed in the web UI and kept in the database.
+import fs from 'node:fs';
+
+function secret(name) {
+  const file = process.env[`${name}_FILE`];
+  if (file) {
+    try { return fs.readFileSync(file, 'utf8').trim(); } catch (e) { throw new Error(`${name}_FILE could not be read: ${e.code || e.message}`); }
+  }
+  return (process.env[name] || '').trim();
+}
+
+const num = (name, def) => {
+  const v = Number(process.env[name]);
+  return Number.isFinite(v) && v > 0 ? v : def;
+};
+
+export const config = {
+  port: num('PORT', 3078),
+  dataDir: process.env.DATA_DIR || '/data',
+  masterKey: secret('MASTER_KEY'),
+  adminUser: process.env.ADMIN_USER || 'admin',
+  adminPasswordHash: secret('ADMIN_PASSWORD_HASH'), // optional: without it the first visit sets the password
+  cookieSecure: /^(1|true|yes)$/i.test(process.env.COOKIE_SECURE || ''),
+  sessionDays: num('SESSION_DAYS', 14),
+  // The coding engine (Python, orch package). It runs as WORKER_UID so the code it works on cannot read the
+  // repository tokens or the master key, which live only in this process.
+  engineCmd: (process.env.ENGINE_CMD || 'python -m orch').split(/\s+/).filter(Boolean),
+  engineCwd: process.env.ENGINE_CWD || '/opt/orch',
+  workerUid: process.env.WORKER_UID === undefined ? 1001 : Number(process.env.WORKER_UID),
+  workerGid: process.env.WORKER_GID === undefined ? 1001 : Number(process.env.WORKER_GID),
+  healthSec: num('HEALTH_POLL_SEC', 15),
+  recentHours: num('RECENT_HOURS', 24),
+};
+
+export function checkConfig() {
+  const missing = [];
+  if (!config.masterKey) missing.push('MASTER_KEY (or MASTER_KEY_FILE): encrypts the stored repository tokens');
+  else if (config.masterKey.length < 32) missing.push('MASTER_KEY must be at least 32 characters');
+  return missing;
+}
+
+// Task defaults the admin can change in the UI (Settings). Values here are the first-run defaults.
+export const DEFAULT_SETTINGS = {
+  max_repairs: 2,          // repair rounds after failing checks
+  max_files: 8,            // files one task may edit; larger plans are refused (status failed)
+  num_ctx: 32768,          // context window of the model variants created on each machine
+  task_timeout_min: 90,    // a task running longer than this is stopped
+  aider_timeout_sec: 900,
+  check_timeout_sec: 900,
+  llm_timeout_sec: 900,
+  open_pr: true,           // open a pull request when the checks pass
+  branch_prefix: 'local/',
+  keep_workdirs: 3,        // finished task checkouts kept for inspection (older ones are deleted)
+};

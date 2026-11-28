@@ -1,4 +1,5 @@
-"""CLI: `python -m orch run ...` and `python -m orch health`. Exit codes: 0 passed, 1 failed/error, 2 escalated."""
+"""CLI: `python -m orch run ...`, `python -m orch single ...` and `python -m orch health`.
+Exit codes: 0 passed, 1 failed/error, 2 escalated."""
 from __future__ import annotations
 
 import argparse
@@ -31,7 +32,30 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--max-repairs", type=int, default=None)
     r.add_argument("--base-ref", default="HEAD")
     sub.add_parser("health", help="show which worker each role would use")
+    s = sub.add_parser("single", help="one model: pick files -> edit -> check -> repair, on a branch (no LangGraph)")
+    s.add_argument("--repo", required=True)
+    s.add_argument("--task-file", required=True, help="file holding the task text (keeps long briefs out of argv)")
+    s.add_argument("--model", required=True, help="model name on the host, e.g. lc-qwen3-coder-30b-32k")
+    s.add_argument("--base-url", required=True, help="OpenAI-compatible base of the model's host, e.g. http://h:11434/v1")
+    s.add_argument("--check", action="append", default=[], help="shell command that must exit 0 (repeatable)")
+    s.add_argument("--setup", action="append", default=[], help="shell command run once before coding (repeatable)")
+    s.add_argument("--file", action="append", default=[], help="file the model should read first (repeatable)")
+    s.add_argument("--max-repairs", type=int, default=2)
+    s.add_argument("--max-files", type=int, default=8)
+    s.add_argument("--base-ref", default="HEAD")
+    s.add_argument("--run-id", default=None, help="use this run id (callers that follow the run's events pick it)")
     args = ap.parse_args(argv)
+
+    if args.cmd == "single":
+        from .single import run_single
+        repo = check_repo_allowed(args.repo)
+        meta = run_single(repo, Path(args.task_file).read_text(encoding="utf-8"), model=args.model,
+                          base=args.base_url, check_cmds=args.check, setup_cmds=args.setup, hint_files=args.file,
+                          max_repairs=args.max_repairs, max_files=args.max_files, base_ref=args.base_ref,
+                          run_id=args.run_id)
+        meta["run_dir"] = str(Path(S.runs_dir) / meta["id"])
+        print(json.dumps(meta, indent=2))
+        return EXIT.get(meta.get("status", "error"), 1)
 
     if args.cmd == "health":
         from . import health

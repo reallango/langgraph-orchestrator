@@ -10,8 +10,8 @@ from .config import S
 
 
 class Run:
-    def __init__(self, task: str, repo: str):
-        self.id = time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
+    def __init__(self, task: str, repo: str, run_id: str | None = None):
+        self.id = run_id or time.strftime("%Y%m%d-%H%M%S-") + uuid.uuid4().hex[:6]
         self.dir = Path(S.runs_dir) / self.id
         self.dir.mkdir(parents=True, exist_ok=True)
         self._n = 0
