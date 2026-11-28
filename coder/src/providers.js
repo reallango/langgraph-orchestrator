@@ -126,6 +126,80 @@ async function listAzure(secret, scopes, filter) {
   return [...out];
 }
 
+export async function scanToken(kind, secret, { org = '' } = {}) {
+  if (kind === 'github') {
+    const user = await githubUser(secret);
+    const repos = [];
+    for (let page = 1; page <= 20; page++) {
+      const r = await call(`${config.githubApiBase}/user/repos?per_page=100&page=${page}&sort=full_name`, { headers: ghHeaders(secret) });
+      const items = Array.isArray(r.data) ? r.data : [];
+      for (const item of items) {
+        const full = item.full_name;
+        if (full) repos.push(full);
+      }
+      if (items.length < 100) break;
+    }
+    
+    // Group by owner
+    const owners = new Map();
+    for (const repo of repos) {
+      const owner = repo.split('/')[0];
+      if (!owners.has(owner)) owners.set(owner, []);
+      owners.get(owner).push(repo);
+    }
+    
+    // Create suggestions
+    const suggestions = [];
+    
+    // First: entries per owner
+    const sortedOwners = Array.from(owners.keys()).sort((a, b) => {
+      if (a.toLowerCase() === user.login.toLowerCase()) return -1;
+      if (b.toLowerCase() === user.login.toLowerCase()) return 1;
+      return a.toLowerCase().localeCompare(b.toLowerCase());
+    });
+    
+    for (const owner of sortedOwners) {
+      const ownerRepos = owners.get(owner);
+      const count = ownerRepos.length;
+      const label = `all ${count} ${count === 1 ? 'repository' : 'repositories'} of ${owner}`;
+      suggestions.push({ pattern: `${owner}/*`, label });
+    }
+    
+    // Then: individual repositories
+    const sortedRepos = repos.sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
+    for (const repo of sortedRepos) {
+      suggestions.push({ pattern: repo, label: repo });
+    }
+    
+    return { account: user.login, suggestions };
+  } else if (kind === 'azure') {
+    if (!org) throw new Error('give the Azure DevOps organization to scan');
+    
+    const projects = await azureProjects(secret, org);
+    
+    const suggestions = [
+      { pattern: `${org}/*`, label: `all projects of ${org}` }
+    ];
+    
+    // Add project patterns
+    for (const project of projects.sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()))) {
+      suggestions.push({ pattern: `${org}/${project}/*`, label: `all repositories of ${org}/${project}` });
+    }
+    
+    // Add individual repository patterns
+    for (const project of projects.sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()))) {
+      const repos = await azureRepos(secret, org, project);
+      for (const repo of repos.sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()))) {
+        suggestions.push({ pattern: `${org}/${project}/${repo}`, label: `${org}/${project}/${repo}` });
+      }
+    }
+    
+    return { account: org, suggestions };
+  } else {
+    throw new Error('kind must be github or azure');
+  }
+}
+
 export async function listRepos(credential, filter = '') {
   const scopes = parseScopes(credential.scopes);
   return credential.kind === 'github'
