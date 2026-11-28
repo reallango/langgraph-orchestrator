@@ -27,7 +27,10 @@ There are **zero npm dependencies**: Node 24's `node:http`, `node:crypto`, `node
    node scripts/hash-password.js --master-key
    ```
 
-   Put `MASTER_KEY` in `coder/.env` (see `coder/.env.example`). `MASTER_KEY` encrypts stored repository tokens.
+   `MASTER_KEY` encrypts stored repository tokens. You do not need to set it: on first start the service generates
+   one into `/keys/master.key` (its own `keys` volume, root-only, so a backup of the `data` volume alone cannot
+   decrypt the tokens). Keep both volumes; if the key is lost, re-enter the PATs. Setting `MASTER_KEY` (or
+   `MASTER_KEY_FILE`) yourself overrides the file.
    Keep it safe: without it the stored PATs cannot be decrypted. `ADMIN_PASSWORD_HASH` is optional; without it the
    first visit uses the one-time setup code printed in the container log.
 
@@ -156,13 +159,14 @@ The tests use only `node:test` and start fake Ollama/GitHub HTTP servers and a l
 secrets, scope matching, token isolation, the scheduler, variant naming, a full fake-engine run (passed → push + PR,
 failed → push without PR), cancellation, and login/CSRF.
 
-Environment variables (all optional except `MASTER_KEY`):
+Environment variables (all optional):
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `PORT` | `3078` | HTTP port. |
 | `DATA_DIR` | `/data` | SQLite database, work directories. |
-| `MASTER_KEY` | — | Encrypts repository tokens (min 32 chars). |
+| `MASTER_KEY` | generated | Encrypts repository tokens (min 32 chars). Unset: generated into `KEY_FILE` on first start. |
+| `KEY_FILE` | `/keys/master.key` | Where the generated key is kept. |
 | `ADMIN_USER` | `admin` | Admin user name. |
 | `ADMIN_PASSWORD_HASH` | — | scrypt hash; without it first-run setup is used. |
 | `COOKIE_SECURE` | `false` | Set `true` behind HTTPS. |

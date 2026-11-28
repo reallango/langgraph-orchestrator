@@ -7,7 +7,8 @@ services:
     container_name: local-coder
     restart: unless-stopped
     environment:
-      MASTER_KEY: ${MASTER_KEY:?set MASTER_KEY in coder/.env}
+      # Optional: without it a key is generated on first start into the "keys" volume.
+      MASTER_KEY: ${MASTER_KEY:-}
       ADMIN_PASSWORD_HASH: ${ADMIN_PASSWORD_HASH:-}
       ADMIN_USER: ${ADMIN_USER:-admin}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
@@ -21,6 +22,7 @@ services:
       - "${HOST_PORT:-3078}:3078"
     volumes:
       - data:/data
+      - keys:/keys   # the generated master key, apart from the database
     cap_drop:
       - ALL
     cap_add:
@@ -36,3 +38,4 @@ services:
 
 volumes:
   data: {}
+  keys: {}

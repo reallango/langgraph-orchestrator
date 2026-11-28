@@ -4,7 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { config, checkConfig, DEFAULT_SETTINGS } from './config.js';
+import { config, checkConfig, ensureMasterKey, DEFAULT_SETTINGS } from './config.js';
 import { q } from './db.js';
 import { setMasterKey, encrypt, decrypt, randomToken, sha256hex } from './secrets.js';
 import {
@@ -546,6 +546,10 @@ export function createServer() {
 }
 
 export function start() {
+  let keySource;
+  try { keySource = ensureMasterKey(); } catch (e) { console.error(e.message); process.exit(1); }
+  if (keySource === 'generated') console.log(`Generated a new master key in ${config.keyFile} (keep that volume).`);
+  setMasterKey(config.masterKey);
   const missing = checkConfig();
   if (missing.length) {
     console.error(`Missing or invalid configuration:\n  - ${missing.join('\n  - ')}\nSee .env.example and the README.`);

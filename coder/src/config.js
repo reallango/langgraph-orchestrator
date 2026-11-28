@@ -1,7 +1,9 @@
 // Configuration from the environment. Secrets can come from a variable or from a file (<NAME>_FILE), for example a
 // Docker secret. Secret values are never logged. Everything else (machines, models, tokens, repo credentials, task
 // defaults) is managed in the web UI and kept in the database.
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import path from 'node:path';
 
 function secret(name) {
   const file = process.env[`${name}_FILE`];
@@ -19,7 +21,8 @@ const num = (name, def) => {
 export const config = {
   port: num('PORT', 3078),
   dataDir: process.env.DATA_DIR || '/data',
-  masterKey: secret('MASTER_KEY'),
+  masterKey: secret('MASTER_KEY'), // optional: generated into keyFile on first start (ensureMasterKey)
+  keyFile: process.env.KEY_FILE || '/keys/master.key',
   adminUser: process.env.ADMIN_USER || 'admin',
   adminPasswordHash: secret('ADMIN_PASSWORD_HASH'), // optional: without it the first visit sets the password
   cookieSecure: /^(1|true|yes)$/i.test(process.env.COOKIE_SECURE || ''),
@@ -41,6 +44,25 @@ export const config = {
   gitTimeoutSec: num('GIT_TIMEOUT_SEC', 300),
   ollamaTimeoutMs: num('OLLAMA_TIMEOUT_MS', 3000),
 };
+
+// Without MASTER_KEY / MASTER_KEY_FILE the key is generated on first start and kept in KEY_FILE (default
+// /keys/master.key, its own volume so a backup of /data alone cannot decrypt the tokens). Root-only, never
+// overwritten: if the file exists it is used as is.
+export function ensureMasterKey() {
+  if (config.masterKey) return 'env';
+  const file = config.keyFile;
+  try {
+    config.masterKey = fs.readFileSync(file, 'utf8').trim();
+    return 'file';
+  } catch (e) {
+    if (e.code !== 'ENOENT') throw new Error(`${file} could not be read: ${e.code || e.message}`);
+  }
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  const key = crypto.randomBytes(36).toString('base64url');
+  fs.writeFileSync(file, `${key}\n`, { mode: 0o600, flag: 'wx' });
+  config.masterKey = key;
+  return 'generated';
+}
 
 export function checkConfig() {
   const missing = [];
